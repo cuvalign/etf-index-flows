@@ -5,6 +5,8 @@ on:
     # UTC 01:45 = 北京时间 09:45（交易所次日 09:30 前公布前一日份额，故取昨日数据）
     - cron: '45 1 * * 1-5'
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: write
