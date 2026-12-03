@@ -2,7 +2,7 @@ name: update-etf-flows
 
 on:
   schedule:
-    # UTC 01:45 = 北京时间 09:45（交易所次日 09:30 前公布前一日份额，故取昨日数据）
+    # UTC 01:45 = 北京时间 09:45（交易所次日 09:30 前公布前一日份额，故此处取昨日数据）
     - cron: '45 1 * * 1-5'
   workflow_dispatch:
   push:
@@ -10,6 +10,12 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   update:
@@ -24,7 +30,7 @@ jobs:
       - name: 更新数据
         run: python3 update.py --out index.html
 
-      - name: 提交
+      - name: 提交数据变更
         run: |
           git config user.name  "etf-flows-bot"
           git config user.email "bot@users.noreply.github.com"
@@ -32,6 +38,29 @@ jobs:
           if git diff --cached --quiet; then
             echo "数据无变化"
           else
-            git commit -m "data: update to $(date -u -d '+8 hour' +%F)"
+            git commit -m "data: update to $(TZ=Asia/Shanghai date +%F) [skip ci]"
             git push
           fi
+
+      - name: 准备站点
+        run: |
+          mkdir -p _site
+          cp index.html _site/index.html
+
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
