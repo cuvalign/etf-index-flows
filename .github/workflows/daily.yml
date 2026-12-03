@@ -1,0 +1,35 @@
+name: update-etf-flows
+
+on:
+  schedule:
+    # UTC 01:00 = 北京时间 09:00（交易所次日 09:30 前公布前一日份额，此处取已公布的最新一日）
+    - cron: '0 1 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 更新数据
+        run: python3 update.py --out index.html
+
+      - name: 提交
+        run: |
+          git config user.name  "etf-flows-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add index.html cache_shares.json cache_prices.json
+          if git diff --cached --quiet; then
+            echo "数据无变化"
+          else
+            git commit -m "data: update to $(date -u -d '+8 hour' +%F)"
+            git push
+          fi
