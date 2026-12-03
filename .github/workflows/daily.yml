@@ -10,11 +10,9 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: update
   cancel-in-progress: false
 
 jobs:
@@ -41,26 +39,3 @@ jobs:
             git commit -m "data: update to $(TZ=Asia/Shanghai date +%F) [skip ci]"
             git push
           fi
-
-      - name: 准备站点
-        run: |
-          mkdir -p _site
-          cp index.html _site/index.html
-
-      - uses: actions/configure-pages@v5
-        with:
-          enablement: true
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
-  deploy:
-    needs: update
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
