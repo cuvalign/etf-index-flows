@@ -3,7 +3,11 @@ name: update-etf-flows
 on:
   schedule:
     # UTC 01:45 = 北京时间 09:45（交易所次日 09:30 前公布前一日份额，故此处取昨日数据）
+    # 双班次：09:45 为主，12:45 兜底（GitHub 定时偶有延迟或漏触发，第二班次补齐）
     - cron: '45 1 * * 1-5'
+    - cron: '45 4 * * 1-5'
+    # [临时测试] 验证定时调度是否生效，验证后移除
+    - cron: '8 2 * * *'
   workflow_dispatch:
   push:
     branches: [main]
