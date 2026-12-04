@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HTML = os.path.join(HERE, 'etf-index-flows.html')
+HTML = os.path.join(HERE, 'index.html')
 UNIVERSE = os.path.join(HERE, 'universe.json')
 CACHE_S = os.path.join(HERE, 'cache_shares.json')
 CACHE_P = os.path.join(HERE, 'cache_prices.json')
@@ -98,7 +98,7 @@ def main():
     ap.add_argument('--out', default=HTML)
     a = ap.parse_args()
 
-    html = open(HTML, encoding='utf-8').read()
+    html = open(os.path.join(HERE, 'index.html'), encoding='utf-8').read()
     uni = json.load(open(UNIVERSE, encoding='utf-8'))
     all_codes = sorted({c for v in uni.values() for c in v})
 
