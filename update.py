@@ -163,6 +163,8 @@ def main():
         with ThreadPoolExecutor(max_workers=5) as ex:
             for c, ser in ex.map(one, sz_codes):
                 for d, v in ser.items():
+                    if v is None:   # 当日/未结算日 etf.run 返回 null，跳过而不是崩
+                        continue
                     cache.setdefault(d, {})[c] = v / 1e4
     json.dump(cache, open(CACHE_S, 'w', encoding='utf-8'))
 
@@ -199,7 +201,7 @@ def main():
     updated = []
     for d in bench:
         # 该交易日份额是否已公布（沪市看 510300、深市看 159915）
-        if not (d in cache and ('510300' in cache[d] or '159915' in cache[d])):
+        if not (d in cache and ('510300' in cache[d] and '159915' in cache[d])):
             print(f'  {d} 份额未公布，跳过')
             continue
         pv = dates[dates.index(d) - 1] if d in dates else dates[-1]
