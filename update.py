@@ -227,8 +227,8 @@ def main():
             updated.append((nm, d, v))
 
     if not updated:
-        print('没有可更新的份额数据（可能当日数据尚未公布，通常次日 09:30 后更新）')
-        return 1
+        print('没有可更新的份额数据（份额尚未发布或已是最新，属正常，等下一班次）')
+        return 0
 
     DATA['dates'] = dates
     n = len(dates)
