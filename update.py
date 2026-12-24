@@ -5,7 +5,7 @@ ETF 指数资金流（申赎口径）自动更新脚本
 
 口径：单日净流入 = Σ(当日份额 − 前日份额) × 当日收盘价
   · 沪市 ETF 份额：上交所官方每日 ETF 规模（万份，可按日期回查）
-  · 深市 ETF 份额：深交所官方「ETF规模」日频（万份，可按日期回查）
+  · 深市 ETF 份额：暂不统计（etf.run 详情页已下线，深交所接口在 GitHub Actions 不可达）
   · 收盘价：新浪财经日 K
   份额折算按单日变动 >50% 剔除。
 
@@ -148,23 +148,8 @@ def main():
                 else:
                     cache.setdefault(d, {}).update(v)
 
-    # 深市：深交所官方「ETF规模」日频（只补缺深市份额的交易日）
-    sz_need = [d for d in cal[-a.backfill:] if '159915' not in cache.get(d, {})]
-    if sz_codes and sz_need:
-        start, end = sz_need[0], sz_need[-1]
-        keep = set(sz_need)
-        print(f'拉取深市 {len(sz_codes)} 只逐日份额（深交所官方 {start} ~ {end}）…')
-        def one(c):
-            try:
-                return c, szse_shares(c, start, end)
-            except Exception as e:
-                print(f'  {c} 失败：{e}')
-                return c, {}
-        with ThreadPoolExecutor(max_workers=5) as ex:
-            for c, ser in ex.map(one, sz_codes):
-                for d, v in ser.items():
-                    if d in keep:
-                        cache.setdefault(d, {})[c] = v
+    # 深市：etf.run 详情页已下线，深交所官方接口在 GitHub Actions 出口不可达 → 暂不拉取
+    # 恢复时调用 szse_shares(c, start, end)（返回万份）写入 cache 即可
     json.dump(cache, open(CACHE_S, 'w', encoding='utf-8'))
 
     # 4) 价格缓存
@@ -197,11 +182,14 @@ def main():
             out[c] = (s1 - s0) * p / 1e4            # 亿元
         return out
 
+    if any('159915' not in cache.get(d, {}) for d in bench):
+        print('  深市份额暂缺，本轮仅统计沪市 ETF')
+
     updated = []
     for d in bench:
-        # 该交易日份额是否已公布（沪市看 510300、深市看 159915）
-        if not (d in cache and ('510300' in cache[d] and '159915' in cache[d])):
-            print(f'  {d} 份额未公布，跳过')
+        # 该交易日份额是否已公布（暂只以沪市 510300 为准）
+        if not (d in cache and '510300' in cache[d]):
+            print(f'  {d} 沪市份额未公布，跳过')
             continue
         pv = dates[dates.index(d) - 1] if d in dates else dates[-1]
         calc = {}
@@ -282,6 +270,7 @@ def main():
 
     cards = []
     for k2, s in enumerate(DATA['indexes']):
+        cnt = sum(1 for c in uni[s['name']] if c in cache.get(dates[-1], {}))
         net = s['net']
         last_v = [x for x in net if x is not None][-1]
         lastd = [dates[i3] for i3 in range(n) if net[i3] is not None][-1]
@@ -291,7 +280,7 @@ def main():
             f'<div class="icm">3日 {sgn(sumn(net, 3))} · 20日 {sgn(sumn(net, 20))}</div>'
             f'<div class="spark" title="近60个交易日累计净流入走势"><svg viewBox="0 0 90 32" preserveAspectRatio="none">'
             f'<polyline points="{spark(s["cum"])}" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></div>'
-            f'<div class="icm">连流入 {streak(net)} 日 · {len(uni[s["name"]])} 只ETF · <span class="sub">截至 {lastd[5:]}</span></div></button>')
+            f'<div class="icm">连流入 {streak(net)} 日 · {cnt} 只ETF · <span class="sub">截至 {lastd[5:]}</span></div></button>')
     cards_html = '<div class="cards" id="cards">' + ''.join(cards) + '</div>'
     i4 = html.find('<div class="cards" id="cards">')
     depth, j = 0, i4
