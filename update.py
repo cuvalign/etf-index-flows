@@ -270,10 +270,10 @@ def main():
 
     cards = []
     for k2, s in enumerate(DATA['indexes']):
-        cnt = sum(1 for c in uni[s['name']] if c in cache.get(dates[-1], {}))
         net = s['net']
         last_v = [x for x in net if x is not None][-1]
         lastd = [dates[i3] for i3 in range(n) if net[i3] is not None][-1]
+        cnt = sum(1 for c in uni[s['name']] if c in cache.get(lastd, {}))
         cards.append(
             f'<button class="icard" data-k="{k2}"><div class="icn"><span class="dot" style="background:{dots[k2]}"></span>{s["name"]}</div>'
             f'<div class="icv">{sgn(last_v)}<em>亿</em></div>'
@@ -295,7 +295,7 @@ def main():
         j += 1
     html = html[:i4] + cards_html + html[j:]
 
-    t1 = round(sum(s['net'][-1] for s in DATA['indexes']), 2)
+    t1 = round(sum(x for s in DATA['indexes'] if (x := s['net'][-1]) is not None), 2)
     t3 = round(sum(sumn(s['net'], 3) or 0 for s in DATA['indexes']), 2)
     t20 = round(sum(sumn(s['net'], 20) or 0 for s in DATA['indexes']), 2)
 
