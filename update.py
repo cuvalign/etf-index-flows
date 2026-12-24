@@ -5,7 +5,7 @@ ETF 指数资金流（申赎口径）自动更新脚本
 
 口径：单日净流入 = Σ(当日份额 − 前日份额) × 当日收盘价
   · 沪市 ETF 份额：上交所官方每日 ETF 规模（万份，可按日期回查）
-  · 深市 ETF 份额：etf.run 公开页每只 ETF 的逐日份额（与深交所官方一致）
+  · 深市 ETF 份额：深交所官方「ETF规模」日频（万份，可按日期回查）
   · 收盘价：新浪财经日 K
   份额折算按单日变动 >50% 剔除。
 
@@ -16,7 +16,7 @@ ETF 指数资金流（申赎口径）自动更新脚本
 
 依赖：仅标准库（urllib / json / re）
 """
-import json, os, re, sys, time, argparse, urllib.request
+import json, os, re, sys, time, random, argparse, urllib.request
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 
@@ -28,7 +28,11 @@ CACHE_P = os.path.join(HERE, 'cache_prices.json')
 
 UA_SINA = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://finance.sina.com.cn'}
 UA_SSE = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Referer': 'http://www.sse.com.cn/'}
-UA_RUN = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+SZSE_URL = ("https://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON"
+            "&CATALOGID=scsj_fund_jjgm&TABKEY=tab1&jjlb=ETF")
+UA_SZSE = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                         '(KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36',
+           'Referer': 'https://www.szse.cn/market/fund/volume/etf/index.html'}
 SSE_URL = ("http://query.sse.com.cn/commonQuery.do?sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L"
            "&pageHelp.pageSize=2000&pageHelp.pageNo=1&STAT_DATE=")
 
@@ -57,30 +61,23 @@ def sse_shares(date):
     return {x['SEC_CODE']: float(x['TOT_VOL']) for x in res}
 
 
-def etfrun_shares(code):
-    """etf.run 单只 ETF 逐日份额（份） -> {date: shares}"""
-    mk = 'SZSE' if code[0] == '1' else 'SSE'
-    raw = get(f'https://www.etf.run/etf/{mk}/{code}', UA_RUN, timeout=60)
-    i = raw.find('recentDaily')
-    if i < 0:
-        raise RuntimeError(f'no recentDaily {code}')
-    j = raw.find('[', i)
-    depth = 0
-    for p in range(j, len(raw)):
-        if raw[p] == '[':
-            depth += 1
-        elif raw[p] == ']':
-            depth -= 1
-            if depth == 0:
-                end = p + 1
-                break
-    arr = json.loads(raw[j:end].replace('\\"', '"').replace('\\\\', '\\'))
+def szse_shares(code, start, end):
+    """深交所官方基金规模日频（万份） -> {date: shares}"""
     out = {}
-    for x in arr:
-        dt = datetime.fromtimestamp(x['tradeAt'] / 1000 + 8 * 3600, tz=timezone.utc).strftime('%Y-%m-%d')
-        out[dt] = x['shares']
+    page = 1
+    while True:
+        raw = get(f'{SZSE_URL}&txtStart={start}&txtEnd={end}&txtDm={code}'
+                  f'&PAGENO={page}&random=0.{random.randint(10**9, 10**10 - 1)}', UA_SZSE)
+        blk = json.loads(raw)[0]
+        rows = blk.get('data') or []
+        for x in rows:
+            v = x.get('current_size')
+            if x.get('size_date') and v:
+                out[x['size_date']] = float(str(v).replace(',', ''))
+        if page >= (blk.get('metadata') or {}).get('pagecount', 1) or not rows:
+            break
+        page += 1
     return out
-
 
 def sina_px(code, n=40):
     sym = ('sh' if code[0] == '5' else 'sz') + code
@@ -151,21 +148,23 @@ def main():
                 else:
                     cache.setdefault(d, {}).update(v)
 
-    # 深市：etf.run 一次拿全历史
-    if sz_codes:
-        print(f'拉取深市 {len(sz_codes)} 只逐日份额 …')
+    # 深市：深交所官方「ETF规模」日频（只补缺深市份额的交易日）
+    sz_need = [d for d in cal[-a.backfill:] if '159915' not in cache.get(d, {})]
+    if sz_codes and sz_need:
+        start, end = sz_need[0], sz_need[-1]
+        keep = set(sz_need)
+        print(f'拉取深市 {len(sz_codes)} 只逐日份额（深交所官方 {start} ~ {end}）…')
         def one(c):
             try:
-                return c, etfrun_shares(c)
+                return c, szse_shares(c, start, end)
             except Exception as e:
                 print(f'  {c} 失败：{e}')
                 return c, {}
         with ThreadPoolExecutor(max_workers=5) as ex:
             for c, ser in ex.map(one, sz_codes):
                 for d, v in ser.items():
-                    if v is None:   # 当日/未结算日 etf.run 返回 null，跳过而不是崩
-                        continue
-                    cache.setdefault(d, {})[c] = v / 1e4
+                    if d in keep:
+                        cache.setdefault(d, {})[c] = v
     json.dump(cache, open(CACHE_S, 'w', encoding='utf-8'))
 
     # 4) 价格缓存
