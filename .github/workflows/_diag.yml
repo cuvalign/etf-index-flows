@@ -5,19 +5,36 @@ jobs:
   diag:
     runs-on: ubuntu-latest
     steps:
-      - name: probe
+      - name: probe2
         run: |
-          U="https://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=scsj_fund_jjgm&TABKEY=tab1&txtStart=2026-12-23&txtEnd=2026-12-23&jjlb=ETF&txtDm=159915"
-          echo "=== DNS ahosts ==="
-          getent ahosts www.szse.cn || true
-          echo "=== getaddrinfo ==="
-          python3 -c "import socket; print(socket.getaddrinfo('www.szse.cn',443,0,socket.SOCK_STREAM))" || true
-          echo "=== IPv4 curl ==="
-          curl -4 -sS -o /dev/null -w "code=%{http_code} ip=%{remote_ip}\n" --max-time 20 "$U" || true
-          echo "=== IPv6 curl ==="
-          curl -6 -sS -o /dev/null -w "code=%{http_code} ip=%{remote_ip}\n" --max-time 20 "$U" || true
-          echo "=== python urllib default ==="
-          python3 -c "import urllib.request; r=urllib.request.urlopen(urllib.request.Request('$U',headers={'User-Agent':'Mozilla/5.0','Referer':'https://www.szse.cn/market/fund/volume/etf/index.html'}),timeout=20); print(r.status, r.read()[:200])" || true
-          echo "=== other sites ==="
-          curl -sS -o /dev/null -w "etf.run code=%{http_code}\n" --max-time 20 "https://www.etf.run/" || true
-          curl -sS -o /dev/null -w "sse code=%{http_code}\n" --max-time 20 "http://query.sse.com.cn/commonQuery.do?sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L&pageHelp.pageSize=1&pageHelp.pageNo=1&STAT_DATE=2026-12-23" || true
+          python3 - <<'PYEOF'
+          import socket, urllib.request, time
+          from concurrent.futures import ThreadPoolExecutor
+          U = ("https://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=scsj_fund_jjgm"
+               "&TABKEY=tab1&jjlb=ETF&txtStart=2026-12-18&txtEnd=2026-12-23&txtDm=159915")
+          UA = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                              '(KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36',
+                'Referer': 'https://www.szse.cn/market/fund/volume/etf/index.html'}
+          def one(i):
+              try:
+                  r = urllib.request.urlopen(urllib.request.Request(U, headers=UA), timeout=20)
+                  return f"OK {r.status}"
+              except Exception as e:
+                  return f"FAIL {type(e).__name__}: {e}"
+          print("=== A: default DNS, 5 sequential ===")
+          for i in range(5): print(" ", i, one(i))
+          print("=== B: default DNS, 17 parallel(5) ===")
+          with ThreadPoolExecutor(max_workers=5) as ex:
+              res = list(ex.map(one, range(17)))
+          print("  OK:", sum(1 for x in res if x.startswith("OK")), "/17")
+          for x in res[:5]: print("  ", x)
+          orig = socket.getaddrinfo
+          def ipv4_only(*a, **kw):
+              return [x for x in orig(*a, **kw) if x[0] == socket.AF_INET]
+          socket.getaddrinfo = ipv4_only
+          print("=== C: IPv4 forced, 17 parallel(5) ===")
+          with ThreadPoolExecutor(max_workers=5) as ex:
+              res = list(ex.map(one, range(17)))
+          print("  OK:", sum(1 for x in res if x.startswith("OK")), "/17")
+          for x in res[:5]: print("  ", x)
+          PYEOF
