@@ -1,0 +1,23 @@
+name: _diag
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        run: |
+          U="https://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=scsj_fund_jjgm&TABKEY=tab1&txtStart=2026-12-23&txtEnd=2026-12-23&jjlb=ETF&txtDm=159915"
+          echo "=== DNS ahosts ==="
+          getent ahosts www.szse.cn || true
+          echo "=== getaddrinfo ==="
+          python3 -c "import socket; print(socket.getaddrinfo('www.szse.cn',443,0,socket.SOCK_STREAM))" || true
+          echo "=== IPv4 curl ==="
+          curl -4 -sS -o /dev/null -w "code=%{http_code} ip=%{remote_ip}\n" --max-time 20 "$U" || true
+          echo "=== IPv6 curl ==="
+          curl -6 -sS -o /dev/null -w "code=%{http_code} ip=%{remote_ip}\n" --max-time 20 "$U" || true
+          echo "=== python urllib default ==="
+          python3 -c "import urllib.request; r=urllib.request.urlopen(urllib.request.Request('$U',headers={'User-Agent':'Mozilla/5.0','Referer':'https://www.szse.cn/market/fund/volume/etf/index.html'}),timeout=20); print(r.status, r.read()[:200])" || true
+          echo "=== other sites ==="
+          curl -sS -o /dev/null -w "etf.run code=%{http_code}\n" --max-time 20 "https://www.etf.run/" || true
+          curl -sS -o /dev/null -w "sse code=%{http_code}\n" --max-time 20 "http://query.sse.com.cn/commonQuery.do?sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L&pageHelp.pageSize=1&pageHelp.pageNo=1&STAT_DATE=2026-12-23" || true
