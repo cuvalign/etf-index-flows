@@ -5,7 +5,7 @@ ETF 指数资金流（申赎口径）自动更新脚本
 
 口径：单日净流入 = Σ(当日份额 − 前日份额) × 当日收盘价
   · 沪市 ETF 份额：上交所官方每日 ETF 规模（万份，可按日期回查）
-  · 深市 ETF 份额：暂不统计（etf.run 详情页已下线，深交所接口在 GitHub Actions 不可达）
+  · 深市 ETF 份额：深交所官方「ETF规模」日频（万份，可按日期回查）
   · 收盘价：新浪财经日 K
   份额折算按单日变动 >50% 剔除。
 
@@ -16,9 +16,13 @@ ETF 指数资金流（申赎口径）自动更新脚本
 
 依赖：仅标准库（urllib / json / re）
 """
-import json, os, re, sys, time, random, argparse, urllib.request
+import json, os, re, sys, socket, time, random, argparse, urllib.request
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
+
+# GitHub-hosted runner 无 IPv6 路由，强制 IPv4 避免偶发 [Errno 101] Network is unreachable
+_getaddrinfo = socket.getaddrinfo
+socket.getaddrinfo = lambda *a, **kw: [x for x in _getaddrinfo(*a, **kw) if x[0] == socket.AF_INET]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HTML = os.path.join(HERE, 'index.html')
@@ -37,15 +41,15 @@ SSE_URL = ("http://query.sse.com.cn/commonQuery.do?sqlId=COMMON_SSE_ZQPZ_ETFZL_X
            "&pageHelp.pageSize=2000&pageHelp.pageNo=1&STAT_DATE=")
 
 
-def get(url, headers, timeout=40, retry=3):
+def get(url, headers, timeout=40, retry=5):
     err = None
-    for _ in range(retry):
+    for i in range(retry):
         try:
             return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout)\
                 .read().decode('utf-8', 'ignore')
         except Exception as e:
             err = e
-            time.sleep(1.2)
+            time.sleep(1.2 * (i + 1))
     raise RuntimeError(f'fetch failed: {url[:90]} -> {err}')
 
 
@@ -148,8 +152,23 @@ def main():
                 else:
                     cache.setdefault(d, {}).update(v)
 
-    # 深市：etf.run 详情页已下线，深交所官方接口在 GitHub Actions 出口不可达 → 暂不拉取
-    # 恢复时调用 szse_shares(c, start, end)（返回万份）写入 cache 即可
+    # 深市：深交所官方「ETF规模」日频（只补缺深市份额的交易日）
+    sz_need = [d for d in cal[-a.backfill:] if '159915' not in cache.get(d, {})]
+    if sz_codes and sz_need:
+        start, end = sz_need[0], sz_need[-1]
+        keep = set(sz_need)
+        print(f'拉取深市 {len(sz_codes)} 只逐日份额（深交所官方 {start} ~ {end}）…')
+        def one(c):
+            try:
+                return c, szse_shares(c, start, end)
+            except Exception as e:
+                print(f'  {c} 失败：{e}')
+                return c, {}
+        with ThreadPoolExecutor(max_workers=5) as ex:
+            for c, ser in ex.map(one, sz_codes):
+                for d, v in ser.items():
+                    if d in keep:
+                        cache.setdefault(d, {})[c] = v
     json.dump(cache, open(CACHE_S, 'w', encoding='utf-8'))
 
     # 4) 价格缓存
@@ -182,14 +201,11 @@ def main():
             out[c] = (s1 - s0) * p / 1e4            # 亿元
         return out
 
-    if any('159915' not in cache.get(d, {}) for d in bench):
-        print('  深市份额暂缺，本轮仅统计沪市 ETF')
-
     updated = []
     for d in bench:
-        # 该交易日份额是否已公布（暂只以沪市 510300 为准）
-        if not (d in cache and '510300' in cache[d]):
-            print(f'  {d} 沪市份额未公布，跳过')
+        # 该交易日份额是否已公布（沪市看 510300、深市看 159915）
+        if not (d in cache and ('510300' in cache[d] and '159915' in cache[d])):
+            print(f'  {d} 份额未公布，跳过')
             continue
         pv = dates[dates.index(d) - 1] if d in dates else dates[-1]
         calc = {}
